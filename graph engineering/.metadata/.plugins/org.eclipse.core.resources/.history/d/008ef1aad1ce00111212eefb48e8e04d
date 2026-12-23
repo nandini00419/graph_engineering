@@ -1,0 +1,182 @@
+import java.util.Optional;
+import java.util.Scanner;
+
+public class graph {
+
+    public record GraphState(
+        String query, 
+        Optional<String> route, 
+        Optional<String> draft, 
+        boolean verified
+    ) {
+        public GraphState withRoute(String newRoute) { 
+            return new GraphState(this.query, Optional.of(newRoute), this.draft, this.verified); 
+        }
+        public GraphState withDraft(String newDraft) { 
+            return new GraphState(this.query, this.route, Optional.of(newDraft), this.verified); 
+        }
+        public GraphState withVerified(boolean isVerified) { 
+            return new GraphState(this.query, this.route, this.draft, isVerified); 
+        }
+    }
+
+    // 2. MOCK LLM: Simulating API logic/intelligence steps
+    class MockLLM {
+        public static String classify(String query) {
+            return query.toLowerCase().contains("urgent") ? "a" : "b";
+        }
+        
+        public static String handleA(String query) { 
+            return "[Specialist A - Priority] Handled urgent ticket: " + query; 
+        }
+        
+        public static String handleB(String query) { 
+            return "[Specialist B - Standard] Handled regular request: " + query; 
+        }
+        
+        public static boolean check(String draft) { 
+            return draft != null && !draft.isEmpty(); 
+        }
+    }
+
+    // 3. NODES: Operations reading state and returning updates
+    class GraphNodes {
+        public GraphState router(GraphState state) {
+            String targetRoute = MockLLM.classify(state.query());
+            return state.withRoute(targetRoute);
+        }
+
+        public GraphState specialistA(GraphState state) {
+            String payload = MockLLM.handleA(state.query());
+            return state.withDraft(payload);
+        }
+
+        public GraphState specialistB(GraphState state) {
+            String payload = MockLLM.handleB(state.query());
+            return state.withDraft(payload);
+        }
+
+        public GraphState verifier(GraphState state) {
+            String currentDraft = state.draft().orElse("");
+            boolean isValid = MockLLM.check(currentDraft);
+            return state.withVerified(isValid);
+        }
+    }
+
+    // 4. MAIN METHOD: Menu-driven UI and Engine
+    public static void main(String[] args) {
+        Main program = new Main();
+        GraphNodes nodes = program.new GraphNodes();
+        Scanner scanner = new Scanner(System.in);
+        
+        // Active graph execution state tracker
+        GraphState currentState = null;
+        boolean exit = false;
+
+        System.out.println("=================================================");
+        System.out.println("     AI GRAPH ENGINEERING ORCHESTRATOR DEMO      ");
+        System.out.println("=================================================");
+
+        while (!exit) {
+            System.out.println("\n--- MAIN MENU ---");
+            System.out.println("1. Input New Query & Initialize State");
+            System.out.println("2. Run Step 1: Router Node (Identify Topology Direction)");
+            System.out.println("3. Run Step 2: Conditional Edge Routing (Execute Specialist Node)");
+            System.out.println("4. Run Step 3: Verifier Node (Verify Output State)");
+            System.out.println("5. Print Current State Details");
+            System.out.println("6. Run Full Graph Pipeline Automatically");
+            System.out.println("7. Exit Program");
+            System.out.print("Choose an option (1-7): ");
+            
+            int choice = 0;
+            if (scanner.hasNextInt()) {
+                choice = scanner.nextInt();
+                scanner.nextLine(); // Clear scanner buffer
+            } else {
+                System.out.println("Invalid input! Please enter a number.");
+                scanner.nextLine();
+                continue;
+            }
+
+            switch (choice) {
+                case 1 -> {
+                    System.out.print("\nEnter your query prompt (Tip: include the word 'urgent' to trigger Route A): ");
+                    String userQuery = scanner.nextLine();
+                    currentState = new GraphState(userQuery, Optional.empty(), Optional.empty(), false);
+                    System.out.println("[System] Graph State Initialized successfully.");
+                }
+                
+                case 2 -> {
+                    if (currentState == null) {
+                        System.out.println("[Error] No active graph state. Please initialize a query using Option 1 first!");
+                        break;
+                    }
+                    currentState = nodes.router(currentState);
+                    System.out.println("[Router Node Result] Assigned Routing Key: -> " + currentState.route().orElse("UNASSIGNED").toUpperCase());
+                }
+                
+                case 3 -> {
+                    if (currentState == null || currentState.route().isEmpty()) {
+                        System.out.println("[Error] State context is missing its routing path. Please run Option 2 first!");
+                        break;
+                    }
+                    String route = currentState.route().get();
+                    currentState = switch (route) {
+                        case "a" -> nodes.specialistA(currentState);
+                        case "b" -> nodes.specialistB(currentState);
+                        default  -> throw new IllegalStateException("Unexpected graph route: " + route);
+                    };
+                    System.out.println("[Edge Router Result] Specialized node executed and draft string embedded into state container.");
+                }
+                
+                case 4 -> {
+                    if (currentState == null || currentState.draft().isEmpty()) {
+                        System.out.println("[Error] No context draft to verify. Please run Option 3 first!");
+                        break;
+                    }
+                    currentState = nodes.verifier(currentState);
+                    System.out.println("[Verifier Node Result] Execution finished. Verification Pass: " + currentState.verified());
+                }
+                
+                case 5 -> {
+                    if (currentState == null) {
+                        System.out.println("[System] Graph state container is completely empty.");
+                        break;
+                    }
+                    System.out.println("\n===== CURRENT STATE SNAPSHOT =====");
+                    System.out.println("Query Prompt : " + currentState.query());
+                    System.out.println("Routing Edge : " + currentState.route().orElse("Not evaluated yet"));
+                    System.out.println("Worker Draft : " + currentState.draft().orElse("Not drafted yet"));
+                    System.out.println("Is Verified  : " + currentState.verified());
+                    System.out.println("==================================");
+                }
+                
+                case 6 -> {
+                    System.out.print("\nEnter a query for the automated run: ");
+                    String quickQuery = scanner.nextLine();
+                    
+                    // Direct End-to-End Pipeline Evaluation
+                    GraphState autoState = new GraphState(quickQuery, Optional.empty(), Optional.empty(), false);
+                    autoState = nodes.router(autoState);
+                    
+                    String routeTarget = autoState.route().orElse("b");
+                    autoState = routeTarget.equals("a") ? nodes.specialistA(autoState) : nodes.specialistB(autoState);
+                    autoState = nodes.verifier(autoState);
+                    
+                    System.out.println("\n--- Pipeline Execution Summary ---");
+                    System.out.println("Decision Path: Route " + routeTarget.toUpperCase());
+                    System.out.println("Output Content: " + autoState.draft().orElse("None"));
+                    System.out.println("System Verified: " + autoState.verified());
+                }
+                
+                case 7 -> {
+                    exit = true;
+                    System.out.println("Shutting down the AI orchestrator framework. Goodbye!");
+                }
+                
+                default -> System.out.println("Invalid option choice. Select a value between 1 and 7.");
+            }
+        }
+        scanner.close();
+    }
+}
